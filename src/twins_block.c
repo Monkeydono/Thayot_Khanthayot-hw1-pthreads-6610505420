@@ -22,6 +22,7 @@
  * Search for "TODO" - there are 4 places to fill in.
  */
 #include <pthread.h>
+#include <string.h>
 #include "common.h"
 
 typedef struct {
@@ -40,8 +41,16 @@ static void *worker(void *p)
      *         prime (use is_prime()). Count the pairs and remember the
      *         largest p, in LOCAL variables. Store them in a->count and
      *         a->largest once, at the end.                                   */
-    a->count = 0;
-    a->largest = 0;
+    long cnt = 0;
+    long big = 0;
+    for (long x = a->lo; x < a->hi; x++) {
+        if (is_prime(x) && is_prime(x + 2)) {
+            cnt++;
+            big = x;
+        }
+    }
+    a->count = cnt;
+    a->largest = big;
 
     return NULL;
 }
@@ -65,22 +74,58 @@ int main(int argc, char **argv)
      *         Hint: let len = number of candidates (it is 0 when n < 4).
      *         Each thread gets len / t candidates; the first (len % t)
      *         threads get one extra.                                        */
+    long len = (n >= 4) ? n - 3 : 0;
+    long base = len / t;
+    long extra = len % t;
+    long start = 2;
+    for (int i = 0; i < t; i++) {
+        long size = base + (i < extra ? 1 : 0);
+        args[i].id = i;
+        args[i].lo = start;
+        args[i].hi = start + size;
+        args[i].count = 0;
+        args[i].largest = 0;
+        start += size;
+    }
 
     /* TODO 3: start t threads with pthread_create(), thread i runs
      *         worker(&args[i]). Check the return value (non-zero = error).   */
+    for (int i = 0; i < t; i++) {
+        int rc = pthread_create(&tid[i], NULL, worker, &args[i]);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_create (thread %d): %s\n", i, strerror(rc));
+            for (int j = 0; j < i; j++)
+                pthread_join(tid[j], NULL);
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+    }
 
     /* TODO 4: wait for every thread with pthread_join(). Then add up the
      *         counts into total, and take the MAXIMUM of args[i].largest
      *         into largest.                                                  */
     long total = 0;
     long largest = 0;
+    for (int i = 0; i < t; i++) {
+        int rc = pthread_join(tid[i], NULL);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_join (thread %d): %s\n", i, strerror(rc));
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+        total += args[i].count;
+        if (args[i].largest > largest) {
+            largest = args[i].largest;
+        }
+    }   
 
     double t1 = now_sec();
 
     print_result(total, largest, t1 - t0);
 
-    (void)worker; /* remove these two lines once you use n and worker */
-    (void)n;
+
     free(tid);
     free(args);
     return 0;

@@ -33,7 +33,13 @@ static void *worker(void *p)
 
     /* TODO 1: count the primes in [a->lo, a->hi) using is_prime().
      *         Count into a local variable, then store it in a->count once.  */
-    a->count = 0;
+    long local = 0;
+    for (long x = a->lo; x < a->hi; x++) {
+        if (is_prime(x)) {
+            local++;
+        }
+    }
+    a->count = local;
 
     return NULL;
 }
@@ -57,20 +63,48 @@ int main(int argc, char **argv)
      *         Hint: let len = number of values in the range (it may be 0).
      *         Each thread gets len / t values; the first (len % t) threads
      *         get one extra value.                                           */
-
+    long len = (n >= 2) ? (n - 1) : 0; /* number of values in [2, n+1) */
+    long base = len / t;               /* base number of values per thread */
+    long extra = len % t;              /* number of threads that get one extra value */
+    long start = 2;
+    for (int i = 0; i < t; i++) {
+        long size = base+ (i < extra ? 1 : 0);
+        args[i].id = i;
+        args[i].lo = start;
+        args[i].hi = start + size;
+        start += size;
+    }
     /* TODO 3: start t threads with pthread_create(), thread i runs
      *         worker(&args[i]). Check the return value (non-zero = error).   */
-
+    for (int i = 0; i < t ; i++) {
+        int rc = pthread_create(&tid[i], NULL, worker, &args[i]);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_create (thread %d): %s\n", i, strerror(rc));
+            for (int j = 0; j < i; j++) 
+                pthread_join(tid[j], NULL);
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+    }
     /* TODO 4: wait for every thread with pthread_join(), then add up
      *         args[i].count into total.                                      */
     long total = 0;
+    for (int i = 0; i < t; i++) {
+        int rc = pthread_join(tid[i], NULL);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_join (thread %d): %s\n", i, strerror(rc));
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+        total += args[i].count;
+    }
 
     double t1 = now_sec();
 
     print_result(total, t1 - t0);
 
-    (void)worker; /* remove these two lines once you use n and worker */
-    (void)n;
     free(tid);
     free(args);
     return 0;

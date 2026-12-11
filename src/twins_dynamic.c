@@ -20,6 +20,7 @@
  * Search for "TODO" - there are 3 places to fill in.
  */
 #include <pthread.h>
+#include <string.h>
 #include "common.h"
 
 /* Shared work queue state. Only touch next_start while holding `lock`. */
@@ -44,10 +45,23 @@ static int get_chunk(long *lo, long *hi)
      *         advance next_start, unlock. Return 0 if next_start >= limit.
      *         Keep the locked part as short as possible, and make sure
      *         EVERY path unlocks the mutex.                                  */
-    (void)lo;     /* remove these three lines when you implement TODO 1 */
-    (void)hi;
-    (void)&lock;
-    return 0;
+    long start, end;
+    int got = 0;
+    
+    pthread_mutex_lock(&lock);
+    start = next_start;
+    if (start < limit) {
+        end = (start + chunk < limit) ? start + chunk : limit;
+        next_start = end;
+        got = 1;
+    }
+
+    pthread_mutex_unlock(&lock);
+    if (got) {
+        *lo = start;
+        *hi = end;
+    }
+    return got;
 }
 
 static void *worker(void *p)
@@ -58,8 +72,20 @@ static void *worker(void *p)
      *         test p and p+2 with is_prime(). Keep the count and the largest
      *         p in LOCAL variables; stop when get_chunk() returns 0.
      *         Store them in a->count and a->largest at the end.              */
-    a->count = 0;
-    a->largest = 0;
+    long cnt = 0;
+    long big = 0;
+    long lo, hi;
+
+    while (get_chunk(&lo, &hi)) {
+        for (long x = lo; x < hi; x++) {
+            if (is_prime(x) && is_prime(x + 2)) {
+                cnt++;
+                big = x;
+            }
+        }
+    }
+    a->count = cnt;
+    a->largest = big;
 
     return NULL;
 }
@@ -85,15 +111,41 @@ int main(int argc, char **argv)
     /* TODO 3: create t threads running worker(&args[i]) (set args[i].id),
      *         join them all, then add up args[i].count into total and take
      *         the MAXIMUM of args[i].largest into largest.                   */
+    for (int i = 0; i < t; i++) {
+        args[i].id = i;
+        args[i].count = 0;
+        args[i].largest = 0;
+        int rc = pthread_create(&tid[i], NULL, worker, &args[i]);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_create (thread %d): %s\n", i, strerror(rc));
+            for (int j = 0; j < i; j++) 
+                pthread_join(tid[j], NULL);
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+    }
+
     long total = 0;
     long largest = 0;
+    for (int i = 0; i < t; i++) {
+        int rc = pthread_join(tid[i], NULL);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_join (thread %d): %s\n", i, strerror(rc));
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+        total += args[i].count;
+        if (args[i].largest > largest) {
+            largest = args[i].largest;
+        }
+    }
 
     double t1 = now_sec();
 
     print_result(total, largest, t1 - t0);
 
-    (void)worker; /* remove these two lines once you call worker in TODO 3 */
-    (void)get_chunk;
     free(tid);
     free(args);
     return 0;

@@ -42,10 +42,20 @@ static int get_chunk(long *lo, long *hi)
     /* TODO 1: lock the mutex, take [next_start, min(next_start + chunk, limit)),
      *         advance next_start, unlock. Return 0 if next_start >= limit.
      *         Keep the locked part as short as possible.                     */
-    (void)lo;     /* remove these three lines when you implement TODO 1 */
-    (void)hi;
-    (void)&lock;
-    return 0;
+    long start, end;
+    
+    pthread_mutex_lock(&lock);
+    start = next_start;
+    if (start >= limit) {
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    end = (limit - start < chunk) ? limit : start + chunk;
+    next_start = end;
+    pthread_mutex_unlock(&lock);
+    *lo = start;
+    *hi = end;
+    return 1;
 }
 
 static void *worker(void *p)
@@ -55,7 +65,17 @@ static void *worker(void *p)
     /* TODO 2: repeatedly call get_chunk(); count the primes in each chunk
      *         into a local variable; stop when get_chunk() returns 0.
      *         Store the local count in a->count at the end.                  */
-    a->count = 0;
+    long local = 0;
+    long lo, hi;
+    
+    while (get_chunk(&lo, &hi)) {
+        for (long x = lo; x < hi; x++) {
+            if (is_prime(x)) {
+                local++;
+            }
+        }
+    }
+    a->count = local;
 
     return NULL;
 }
@@ -80,14 +100,36 @@ int main(int argc, char **argv)
 
     /* TODO 3: create t threads running worker(&args[i]) (set args[i].id),
      *         join them all, and add up args[i].count into total.            */
+    for (int i = 0; i < t; i++) {
+        args[i].id = i;
+        args[i].count = 0;
+        int rc = pthread_create(&tid[i], NULL, worker, &args[i]);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_create (thread %d): %s\n", i, strerror(rc));
+            for (int j = 0; j < i; j++) 
+                pthread_join(tid[j], NULL);
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+    }
+
     long total = 0;
+    for (int i = 0; i < t; i++) {
+        int rc = pthread_join(tid[i], NULL);
+        if (rc != 0) {
+            fprintf(stderr, "pthread_join (thread %d): %s\n", i, strerror(rc));
+            free(tid);
+            free(args);
+            return EXIT_FAILURE;
+        }
+        total += args[i].count;
+    }   
 
     double t1 = now_sec();
 
     print_result(total, t1 - t0);
 
-    (void)worker; /* remove these two lines once you call worker in TODO 3 */
-    (void)get_chunk;
     free(tid);
     free(args);
     return 0;
